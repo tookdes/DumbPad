@@ -177,6 +177,167 @@ main {
     color: #9ca3af;
 }
 
+.dictionary-editor {
+    height: 100%;
+    padding: 1.25rem;
+    overflow: auto;
+    color: var(--text-color);
+}
+
+.dictionary-editor[hidden] {
+    display: none !important;
+}
+
+.dictionary-header,
+.dictionary-row {
+    display: grid;
+    grid-template-columns: minmax(180px, 0.8fr) minmax(260px, 1.4fr) minmax(110px, auto);
+    gap: 0.75rem;
+    align-items: start;
+}
+
+.dictionary-header {
+    padding: 0 0.5rem 0.65rem;
+    border-bottom: 1px solid var(--secondary-color);
+    margin-bottom: 0.75rem;
+    font-size: 0.82rem;
+}
+
+.dictionary-header div {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+}
+
+.dictionary-header span {
+    opacity: 0.65;
+    font-size: 0.75rem;
+}
+
+.dictionary-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+}
+
+.dictionary-row {
+    padding: 0.65rem;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    transition: var(--input-element-transition);
+}
+
+.dictionary-row.incomplete {
+    border-color: var(--danger-color);
+    background: rgba(220, 38, 38, 0.06);
+}
+
+.dictionary-input {
+    width: 100%;
+    min-height: 2.5rem;
+    padding: 0.65rem 0.75rem;
+    border: 1px solid var(--secondary-color);
+    border-radius: 8px;
+    resize: vertical;
+    background: var(--textarea-bg);
+    color: var(--text-color);
+    font: inherit;
+    line-height: 1.4;
+}
+
+.dictionary-input:focus {
+    outline: 2px solid var(--primary-color);
+    outline-offset: 1px;
+}
+
+.dictionary-value {
+    font-family: monospace;
+}
+
+.dictionary-row-actions {
+    min-height: 2.5rem;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.5rem;
+}
+
+.dictionary-row-status {
+    color: var(--danger-color);
+    font-size: 0.76rem;
+    text-align: right;
+}
+
+.dictionary-delete-row {
+    width: 2.25rem;
+    height: 2.25rem;
+    border: none;
+    border-radius: 8px;
+    cursor: pointer;
+    background: transparent;
+    color: var(--text-color);
+    font-size: 1.35rem;
+    line-height: 1;
+}
+
+.dictionary-delete-row:hover {
+    background: rgba(220, 38, 38, 0.1);
+    color: var(--danger-color);
+}
+
+.dictionary-add-row {
+    margin-top: 0.9rem;
+    padding: 0.55rem 0.85rem;
+    border: 1px dashed var(--secondary-color);
+    border-radius: 8px;
+    cursor: pointer;
+    background: transparent;
+    color: var(--text-color);
+}
+
+.dictionary-hint {
+    margin-top: 0.7rem;
+    opacity: 0.68;
+    font-size: 0.78rem;
+}
+
+.new-notepad-type-grid {
+    display: grid;
+    gap: 0.75rem;
+}
+
+.notepad-type-option {
+    width: 100%;
+    padding: 0.9rem 1rem;
+    text-align: left;
+    border: 1px solid var(--secondary-color);
+    border-radius: 10px;
+    background: var(--textarea-bg);
+    color: var(--text-color);
+    cursor: pointer;
+}
+
+.notepad-type-option strong,
+.notepad-type-option span {
+    display: block;
+}
+
+.notepad-type-option span {
+    margin-top: 0.25rem;
+    opacity: 0.68;
+    font-size: 0.82rem;
+}
+
+.notepad-type-option:hover {
+    border-color: var(--primary-color);
+}
+
+#preview-markdown.disabled,
+#preview-markdown:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
 .editor-container, .preview-container {
     height: calc(100vh - 9rem);
     border-radius: 12px;
@@ -952,5 +1113,19 @@ main {
 @media (max-width: 375px) {
     .editor-container, .preview-container {
         max-height: 65vh;
+    }
+}
+
+@media (max-width: 760px) {
+    .dictionary-header {
+        display: none;
+    }
+
+    .dictionary-row {
+        grid-template-columns: 1fr;
+    }
+
+    .dictionary-row-actions {
+        justify-content: space-between;
     }
 }

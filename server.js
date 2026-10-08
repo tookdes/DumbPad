@@ -40,6 +40,7 @@ const PAGE_HISTORY_COOKIE = 'dumbpad_page_history';
 const PAGE_HISTORY_COOKIE_AGE = process.env.PAGE_HISTORY_COOKIE_AGE || 365; // defaults to 1 Year in days
 const pageHistoryCookieAge = PAGE_HISTORY_COOKIE_AGE * 24 * 60 * 60 * 1000;
 const MAX_FILENAME_COLLISION_ATTEMPTS = 100; // Maximum attempts to resolve filename collisions
+const DICTIONARY_INITIAL_CONTENT = '| Key | Value |\n| --- | --- |\n';
 
 let notepads_cache = {
     notepads: [],
@@ -706,7 +707,7 @@ async function getNotepadsFromDir() {
     }).map(txtFile => {
         // Generate a unique name that doesn't conflict with existing notepads or default
         const uniqueName = generateUniqueName(txtFile, notepads);
-        return { id: txtFile, name: uniqueName };
+        return { id: txtFile, name: uniqueName, mode: 'text' };
     });
 
     if (newNotepads.length > 0) {
@@ -715,7 +716,10 @@ async function getNotepadsFromDir() {
         console.log(`Added new notepads: ${newNotepads.map(n => n.id).join(', ')}`);
     }
 
-    return notepadsData.notepads;
+    return notepadsData.notepads.map(notepad => ({
+        ...notepad,
+        mode: notepad.mode === 'dictionary' ? 'dictionary' : 'text'
+    }));
 }
 
 /* Notepad Search Functionality */
@@ -857,10 +861,12 @@ app.post('/api/notepads', async (req, res) => {
         const id = Date.now().toString();
         const desiredName = `Notepad ${data.notepads.length + 1}`;
         const uniqueName = generateUniqueName(desiredName, data.notepads);
+        const mode = req.body && req.body.mode === 'dictionary' ? 'dictionary' : 'text';
         
         const newNotepad = {
             id,
-            name: uniqueName
+            name: uniqueName,
+            mode
         };
         data.notepads.push(newNotepad);
 
@@ -877,7 +883,8 @@ app.post('/api/notepads', async (req, res) => {
         // Create file using sanitized name instead of ID
         const sanitizedName = sanitizeFilename(uniqueName);
         const filePath = path.join(DATA_DIR, `${sanitizedName}.txt`);
-        await fs.writeFile(filePath, '');
+        const initialContent = mode === 'dictionary' ? DICTIONARY_INITIAL_CONTENT : '';
+        await fs.writeFile(filePath, initialContent, 'utf8');
         
         indexNotepads(); // update searching index
         res.json(newNotepad);

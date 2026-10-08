@@ -128,6 +128,22 @@
             <div id="editor-preview-wrapper" class="editor-preview-wrapper">
                 <div id="editor-container" class="editor-container">
                     <textarea id="editor" placeholder="Start typing your notes here..." spellcheck="true" autofocus></textarea>
+                    <div id="dictionary-editor" class="dictionary-editor" hidden>
+                        <div class="dictionary-header">
+                            <div>
+                                <strong>Key / description</strong>
+                                <span>What is this value for?</span>
+                            </div>
+                            <div>
+                                <strong>Value</strong>
+                                <span>Token, key, ID, or other value</span>
+                            </div>
+                            <span aria-hidden="true"></span>
+                        </div>
+                        <div id="dictionary-rows" class="dictionary-rows"></div>
+                        <button id="dictionary-add-row" class="dictionary-add-row" type="button">+ Add entry</button>
+                        <p class="dictionary-hint">Incomplete entries are saved immediately, but remain highlighted until both fields are filled.</p>
+                    </div>
                 </div>
                 <div id="resize-handle" class="resize-handle" style="display: none;">
                     <div class="resize-handle-line"></div>
@@ -138,6 +154,25 @@
             </div>
         </main>
         <div id="toast-container" class="toast-container"></div>
+        <div id="new-notepad-modal" class="modal">
+            <div class="modal-content">
+                <h2>New Notepad</h2>
+                <p class="modal-message">Choose how this notepad should be edited.</p>
+                <div class="new-notepad-type-grid">
+                    <button id="new-notepad-text" class="notepad-type-option" type="button">
+                        <strong>Text</strong>
+                        <span>Regular free-form notepad</span>
+                    </button>
+                    <button id="new-notepad-dictionary" class="notepad-type-option" type="button">
+                        <strong>Key / Value</strong>
+                        <span>Two required fields per entry, stored as Markdown</span>
+                    </button>
+                </div>
+                <div class="modal-buttons">
+                    <button id="new-notepad-cancel">Cancel</button>
+                </div>
+            </div>
+        </div>
         <div id="rename-modal" class="modal">
             <div class="modal-content">
                 <h2>Rename Notepad</h2>

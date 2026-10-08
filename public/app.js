@@ -24,6 +24,13 @@ document.addEventListener('DOMContentLoaded', async () => {
     const copyLinkBtn = document.getElementById('copy-link');
     const notepadSelector = document.getElementById('notepad-selector');
     const newNotepadBtn = document.getElementById('new-notepad');
+    const newNotepadModal = document.getElementById('new-notepad-modal');
+    const newNotepadText = document.getElementById('new-notepad-text');
+    const newNotepadDictionary = document.getElementById('new-notepad-dictionary');
+    const newNotepadCancel = document.getElementById('new-notepad-cancel');
+    const dictionaryEditor = document.getElementById('dictionary-editor');
+    const dictionaryRows = document.getElementById('dictionary-rows');
+    const dictionaryAddRow = document.getElementById('dictionary-add-row');
     const renameNotepadBtn = document.getElementById('rename-notepad');
     const downloadNotepadBtn = document.getElementById('download-notepad');
     const printNotepadBtn = document.getElementById('print-notepad');
@@ -53,6 +60,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     let lastSaveTime = Date.now();
     const SAVE_INTERVAL = 2000;
     let currentNotepadId = 'default';
+    let currentNotepadMode = 'text';
     let previousEditorValue = editor.value;
     let currentNotepads = []; // Global array to hold current notepads list
     let isInitialLoad = true; // Track if this is the initial page load
@@ -241,6 +249,193 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
     };
 
+    function getNotepadMode(notepadId = currentNotepadId) {
+        const notepad = currentNotepads.find(item => item.id === notepadId);
+        return notepad && notepad.mode === 'dictionary' ? 'dictionary' : 'text';
+    }
+
+    function escapeDictionaryCell(value) {
+        return String(value ?? '')
+            .replace(/\\/g, '\\\\')
+            .replace(/\|/g, '\\|')
+            .replace(/\r?\n/g, '<br>');
+    }
+
+    function unescapeDictionaryCell(value) {
+        let result = '';
+        let escaped = false;
+        const input = String(value ?? '');
+        for (let i = 0; i < input.length; i++) {
+            const char = input[i];
+            if (escaped) {
+                result += char;
+                escaped = false;
+            } else if (char === '\\') {
+                escaped = true;
+            } else {
+                result += char;
+            }
+        }
+        if (escaped) result += '\\';
+        return result.replace(/<br\s*\/?\s*>/gi, '\n');
+    }
+
+    function splitDictionaryRow(line) {
+        const trimmed = line.trim().replace(/^\|/, '').replace(/\|$/, '');
+        const cells = [];
+        let current = '';
+        let escaped = false;
+        for (let i = 0; i < trimmed.length; i++) {
+            const char = trimmed[i];
+            if (escaped) {
+                current += '\\' + char;
+                escaped = false;
+            } else if (char === '\\') {
+                escaped = true;
+            } else if (char === '|') {
+                cells.push(unescapeDictionaryCell(current.trim()));
+                current = '';
+            } else {
+                current += char;
+            }
+        }
+        if (escaped) current += '\\';
+        cells.push(unescapeDictionaryCell(current.trim()));
+        return cells;
+    }
+
+    function parseDictionaryContent(content) {
+        const lines = String(content || '').split(/\r?\n/);
+        const rows = [];
+        for (let i = 0; i < lines.length; i++) {
+            const line = lines[i].trim();
+            if (!line.startsWith('|')) continue;
+            const cells = splitDictionaryRow(line);
+            if (cells.length < 2) continue;
+            if (i === 0 && cells[0].toLowerCase() === 'key' && cells[1].toLowerCase() === 'value') continue;
+            if (/^:?-{3,}:?$/.test(cells[0]) && /^:?-{3,}:?$/.test(cells[1])) continue;
+            rows.push({ key: cells[0], value: cells[1] });
+        }
+        return rows;
+    }
+
+    function serializeDictionaryRows() {
+        const rows = Array.from(dictionaryRows.querySelectorAll('.dictionary-row'))
+            .map(row => ({
+                key: row.querySelector('[data-field="key"]').value,
+                value: row.querySelector('[data-field="value"]').value
+            }))
+            .filter(row => row.key.length > 0 || row.value.length > 0);
+
+        const body = rows.map(row =>
+            `| ${escapeDictionaryCell(row.key)} | ${escapeDictionaryCell(row.value)} |`
+        );
+
+        return ['| Key | Value |', '| --- | --- |', ...body].join('\n') + '\n';
+    }
+
+    function validateDictionaryRow(row) {
+        const key = row.querySelector('[data-field="key"]').value.trim();
+        const value = row.querySelector('[data-field="value"]').value.trim();
+        const status = row.querySelector('.dictionary-row-status');
+        const incomplete = (key && !value) || (!key && value);
+
+        row.classList.toggle('incomplete', Boolean(incomplete));
+        if (!key && value) {
+            status.textContent = 'Missing key';
+            status.title = 'Add a description so you know what this value is for.';
+        } else if (key && !value) {
+            status.textContent = 'Missing value';
+            status.title = 'Add the value for this entry.';
+        } else {
+            status.textContent = '';
+            status.title = '';
+        }
+    }
+
+    function syncDictionaryToText() {
+        const content = serializeDictionaryRows();
+        editor.value = content;
+        previousEditorValue = content;
+        dictionaryRows.querySelectorAll('.dictionary-row').forEach(validateDictionaryRow);
+        debouncedSave(content);
+    }
+
+    function createDictionaryRow(key = '', value = '', focus = false) {
+        const row = document.createElement('div');
+        row.className = 'dictionary-row';
+        row.innerHTML = `
+            <textarea class="dictionary-input dictionary-key" data-field="key" rows="1" placeholder="e.g. OpenAI test API key"></textarea>
+            <textarea class="dictionary-input dictionary-value" data-field="value" rows="1" placeholder="e.g. sk-..."></textarea>
+            <div class="dictionary-row-actions">
+                <span class="dictionary-row-status" aria-live="polite"></span>
+                <button class="dictionary-delete-row" type="button" aria-label="Delete entry" title="Delete entry">&times;</button>
+            </div>
+        `;
+        const keyInput = row.querySelector('[data-field="key"]');
+        const valueInput = row.querySelector('[data-field="value"]');
+        keyInput.value = key;
+        valueInput.value = value;
+
+        [keyInput, valueInput].forEach(input => {
+            input.addEventListener('input', () => {
+                validateDictionaryRow(row);
+                syncDictionaryToText();
+            });
+            input.addEventListener('keydown', event => {
+                if (event.key === 'Enter' && !event.shiftKey) {
+                    event.preventDefault();
+                    const rows = Array.from(dictionaryRows.querySelectorAll('.dictionary-row'));
+                    const index = rows.indexOf(row);
+                    if (event.target === keyInput) {
+                        valueInput.focus();
+                    } else if (index === rows.length - 1) {
+                        const next = createDictionaryRow('', '', true);
+                        dictionaryRows.appendChild(next);
+                    } else {
+                        rows[index + 1].querySelector('[data-field="key"]').focus();
+                    }
+                }
+            });
+        });
+
+        row.querySelector('.dictionary-delete-row').addEventListener('click', () => {
+            row.remove();
+            if (!dictionaryRows.children.length) dictionaryRows.appendChild(createDictionaryRow());
+            syncDictionaryToText();
+        });
+
+        validateDictionaryRow(row);
+        if (focus) requestAnimationFrame(() => keyInput.focus());
+        return row;
+    }
+
+    function renderDictionaryEditor(content) {
+        dictionaryRows.innerHTML = '';
+        const rows = parseDictionaryContent(content);
+        (rows.length ? rows : [{ key: '', value: '' }]).forEach(item => {
+            dictionaryRows.appendChild(createDictionaryRow(item.key, item.value));
+        });
+    }
+
+    async function applyNotepadMode(mode, content = editor.value) {
+        currentNotepadMode = mode === 'dictionary' ? 'dictionary' : 'text';
+        const dictionaryMode = currentNotepadMode === 'dictionary';
+
+        editor.hidden = dictionaryMode;
+        dictionaryEditor.hidden = !dictionaryMode;
+        previewMarkdownBtn.disabled = dictionaryMode;
+        previewMarkdownBtn.classList.toggle('disabled', dictionaryMode);
+        previewMarkdownBtn.setAttribute('aria-disabled', dictionaryMode ? 'true' : 'false');
+
+        if (dictionaryMode) {
+            if (previewManager.getPreviewMode() !== 'off') {
+                await previewManager.toggleMarkdownPreview(false, 'off', false);
+            }
+            renderDictionaryEditor(content);
+        }
+    }
+
     // Load notes
     async function loadNotes(notepadId) {
         try {
@@ -248,8 +443,9 @@ document.addEventListener('DOMContentLoaded', async () => {
             const data = await response.json();
             previousEditorValue = data.content;
             editor.value = data.content;
+            await applyNotepadMode(getNotepadMode(notepadId), data.content);
             
-            if (previewManager.getPreviewMode()) {
+            if (currentNotepadMode === 'text' && previewManager.getPreviewMode()) {
                 // Update preview if in preview mode
                 await previewManager.renderMarkdownPreview(data.content);
             }
@@ -683,29 +879,37 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     /* Notepad Controls */
     // Create new notepad
-    async function createNotepad() {
+    async function createNotepad(mode = 'text') {
         try {
-            const response = await fetchWithPin('/api/notepads', { method: 'POST' });
+            const response = await fetchWithPin('/api/notepads', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ mode })
+            });
             const newNotepad = await response.json();
+            if (!response.ok) throw new Error(newNotepad.error || 'Failed to create notepad');
+
             await loadNotepads();
             notepadSelector.value = newNotepad.id;
             currentNotepadId = newNotepad.id;
             collaborationManager.currentNotepadId = currentNotepadId;
-            editor.value = '';
-            previousEditorValue = '';
+
+            const initialContent = newNotepad.mode === 'dictionary'
+                ? '| Key | Value |\n| --- | --- |\n'
+                : '';
+            editor.value = initialContent;
+            previousEditorValue = initialContent;
+            await applyNotepadMode(newNotepad.mode, initialContent);
             
-            // Initialize fresh undo/redo stacks for new notepad
             undoStack = [];
             redoStack = [];
             saveUndoStack(undoStack, currentNotepadId);
             saveRedoStack(redoStack, currentNotepadId);
             
-            // Clear preview if in preview mode
             if (previewManager.getPreviewMode()) {
                 previewManager.clearPreview();
             }
             
-            // Update URL with new notepad name
             updateUrlWithNotepad(newNotepad.name);
             
             if (collaborationManager.ws && collaborationManager.ws.readyState === WebSocket.OPEN) {
@@ -714,7 +918,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 }));
             }
 
-            toaster.show(`New notepad: ${newNotepad.name}`, 'success')
+            toaster.show(`New ${newNotepad.mode === 'dictionary' ? 'key/value ' : ''}notepad: ${newNotepad.name}`, 'success');
         } catch (err) {
             console.error('Error creating notepad:', err);
             toaster.show('Error creating notepad', 'error', true);
@@ -1018,7 +1222,20 @@ document.addEventListener('DOMContentLoaded', async () => {
             await selectNotepad(e.target.value);
         });
     
-        newNotepadBtn.addEventListener('click', createNotepad);
+        newNotepadBtn.addEventListener('click', () => showModal(newNotepadModal, newNotepadText));
+        newNotepadCancel.addEventListener('click', () => hideModal(newNotepadModal));
+        newNotepadText.addEventListener('click', async () => {
+            hideModal(newNotepadModal);
+            await createNotepad('text');
+        });
+        newNotepadDictionary.addEventListener('click', async () => {
+            hideModal(newNotepadModal);
+            await createNotepad('dictionary');
+        });
+        dictionaryAddRow.addEventListener('click', () => {
+            const row = createDictionaryRow('', '', true);
+            dictionaryRows.appendChild(row);
+        });
     
         renameNotepadBtn.addEventListener('click', () => {
             closeAllModals() // close any open modals
@@ -1134,7 +1351,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                switch(e.key) {
                     case 'n': {
                         e.preventDefault();
-                        createNotepad();
+                        newNotepadBtn.click();
                         break;
                     }
                     case 'r': {
@@ -1421,7 +1638,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
     
     function applySettings(currentSettings) {
-        // Use the new preview mode setting directly
+        if (currentNotepadMode === 'dictionary') {
+            previewManager.toggleMarkdownPreview(false, 'off', false);
+            return;
+        }
         const previewMode = currentSettings.defaultMarkdownPreviewMode || 'off';
         previewManager.toggleMarkdownPreview(false, previewMode, false);
     };
@@ -1464,6 +1684,13 @@ document.addEventListener('DOMContentLoaded', async () => {
         previewManager.updateHighlightTheme(currentTheme);
         await registerServiceWorker();
     };
+
+    window.addEventListener('dumbpad:remote-content', event => {
+        if (currentNotepadMode !== 'dictionary') return;
+        if (!event.detail || event.detail.notepadId !== currentNotepadId) return;
+        previousEditorValue = editor.value;
+        renderDictionaryEditor(editor.value);
+    });
 
     // Start the app
     initializeApp();

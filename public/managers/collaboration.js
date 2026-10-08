@@ -103,6 +103,21 @@ export class CollaborationManager {
             else if (data.type === 'operation' && data.notepadId === this.currentNotepadId) {
                 this.handleRemoteOperation(data);
             }
+            else if (data.type === 'update' && data.notepadId === this.currentNotepadId && typeof data.content === 'string') {
+                this.isReceivingUpdate = true;
+                this.editor.value = data.content;
+                this.previewPane.innerHTML = marked.parse(this.editor.value);
+                if (this.addCopyLangButtonsToCodeBlocks) {
+                    this.addCopyLangButtonsToCodeBlocks();
+                }
+                window.dispatchEvent(new CustomEvent('dumbpad:remote-content', {
+                    detail: {
+                        notepadId: data.notepadId,
+                        content: this.editor.value
+                    }
+                }));
+                this.isReceivingUpdate = false;
+            }
             else if (data.type === 'notepad_rename') {
                 // Handle remote notepad rename
                 this.handleNotepadRename(data);
