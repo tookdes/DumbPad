@@ -1,0 +1,72 @@
+name: Publish DumbPad v1.0.6-tookdes.1
+on:
+  push:
+    branches: ['release-once/dumbpad-v1.0.6-tookdes.1']
+permissions:
+  contents: read
+env:
+  SOURCE_SHA: '373af5e2c8a61ed8e59d83a3a4dfae388589e662'
+  RELEASE_TAG: 'v1.0.6-tookdes.1'
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.23.5'
+      - name: Verify locked dependencies and dictionary startup
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(node --version)" = v22.23.5
+          npm ci --omit=dev --no-audit --no-fund
+          node --check server.js
+          node -e 'const assert=require("node:assert/strict"), p=require("./package-lock.json").packages; assert.equal(p["node_modules/express"].version,"5.3.0"); assert.equal(p["node_modules/body-parser"].version,"2.4.0"); const r=require("node:module").createRequire(require.resolve("cookie-parser")); assert.equal(r("cookie-signature/package.json").version,"1.0.6");'
+          export PORT=31386 BASE_URL=http://127.0.0.1:31386 NODE_ENV=production
+          node server.js >"$RUNNER_TEMP/dumbpad.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in {1..30}; do
+            if curl -fsS "$BASE_URL/health" >"$RUNNER_TEMP/dumbpad-health.json" 2>/dev/null; then break; fi
+            sleep 1
+          done
+          node -e 'require("node:assert/strict").equal(require(process.env.RUNNER_TEMP + "/dumbpad-health.json").status,"ok")'
+          id=$(curl -fsS -X POST -H 'Content-Type: application/json' -d '{"mode":"dictionary"}' "$BASE_URL/api/notepads" | node -e 'const a=JSON.parse(require("node:fs").readFileSync(0)); require("node:assert/strict").equal(a.mode,"dictionary"); if(!/^\d+$/.test(a.id)) process.exit(1); process.stdout.write(a.id)')
+          curl -fsS "$BASE_URL/api/notes/$id" | node -e 'const a=JSON.parse(require("node:fs").readFileSync(0)); require("node:assert/strict").ok(a.content.startsWith("| Key | Value |"))'
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+      - name: Publish tested source ZIP and checksum
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = 'tookdes/DumbPad'
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          archive="DumbPad-${RELEASE_TAG#v}-source.zip"
+          git archive --format=zip --prefix=DumbPad/ --output="$archive" "$SOURCE_SHA"
+          unzip -tq "$archive"
+          sha256sum "$archive" > SHA256SUMS.txt
+          cat > "$RUNNER_TEMP/release-notes.md" <<'NOTES'
+          Security maintenance release of the DumbPad fork. Updates the container base to Node.js 22.23.5, Express to 5.3.0 and the locked body-parser version to 2.4.0.
+          
+          This is the source ZIP, not a standalone Windows executable or a Docker image. Extract it, use Node.js 22.23.5, run `npm ci --omit=dev` then `npm start`. Back up the existing `data` directory before upgrading.
+          
+          The clean locked install and dictionary-mode startup/read smoke passed on Node.js 22.23.5.
+          NOTES
+          gh release create "$RELEASE_TAG" "$archive" SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" --title "DumbPad $RELEASE_TAG" --notes-file "$RUNNER_TEMP/release-notes.md"
