@@ -28,3 +28,14 @@ test('dictionary data survives round trips including Markdown-like or padded val
     assert.deepEqual(parseDictionaryContent(table), rows.map(([key,value])=>({key,value})));
     assert.deepEqual(parseDictionaryContent('| Key | Value |\n| --- | --- |\n| A | old<br>line |'), [{key:'A',value:'old\nline'}]);
 });
+
+import {replacePadOptions} from '../public/managers/pad-picker.mjs';
+test('a stale history cookie falls back to the default pad; names stay plain text', () => {
+    const select = { ownerDocument: {createElement: () => ({})}, replaceChildren(...options) {this.options=options} };
+    const pads = [{id:'other',name:'Plan <2027>'},{id:'default',name:'Default'}];
+    assert.equal(replacePadOptions(select,pads,'gone'), 'default');
+    assert.equal(select.value,'default');
+    assert.equal(select.options[0].textContent,'Plan <2027>');
+    assert.equal(replacePadOptions(select,pads,'other'), 'other');
+    assert.equal(replacePadOptions(select,[],'gone'), undefined);
+});

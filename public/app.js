@@ -1,3 +1,4 @@
+import { replacePadOptions } from './managers/pad-picker.mjs';
 import { createPadSaves } from './managers/pad-saves.mjs';
 import { escapeDictionaryCell, parseDictionaryContent } from './managers/dictionary-codec.mjs';
 import { OperationsManager, OperationType } from './managers/operations.js';
@@ -236,16 +237,8 @@ document.addEventListener('DOMContentLoaded', async () => {
             // Handle query parameter selection (only on initial page load)
             const selectedNotepadId = handleQueryParameterSelection(data.notepads_list, data['note_history']);
             
-            currentNotepadId = selectedNotepadId;
-            if (collaborationManager) {
-                const currentNotepadExists = data.notepads_list.some(np => np.id === currentNotepadId);
-                if (currentNotepadExists) await selectNotepad(currentNotepadId);
-                else currentNotepadId = await selectNextNotepad(false);
-            }
-            
-            notepadSelector.innerHTML = data.notepads_list
-                .map(pad => `<option value="${pad.id}"${pad.id === currentNotepadId ? ' selected' : ''}>${pad.name}</option>`)
-                .join('');
+            const chosen = replacePadOptions(notepadSelector, currentNotepads, selectedNotepadId);
+            if (chosen) await selectNotepad(chosen);
         } catch (err) {
             console.error('Error loading notepads:', err);
             return [];
@@ -1088,24 +1081,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
     };
 
-    function getNotepadIndexById(id) {
-        // Find the index of the option with the matching id
-        const options = notepadSelector.options;
-        let newIndex = -1; // Initialize to -1 (not found)
-
-        for (let i = 0; i < options.length; i++) {
-            if (options[i].value === id) {
-                newIndex = i;
-                break; // Found the index, exit the loop
-            }
-        }
-
-        // Update the selectedIndex if found
-        newIndex <= 0 ? 0 : newIndex;
-        notepadSelector.selectedIndex = newIndex;
-        return newIndex;
-    }
-
     /* IMPORTANT
     this loadNotes is async so this function must be awaited 
     or else autosave can overwrite other notepads with previous editor content */
@@ -1125,7 +1100,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         
         editor.focus();
 
-        notepadSelector.selectedIndex = getNotepadIndexById(id);
+        notepadSelector.value = id;
         
         // Update URL with selected notepad name
         const selectedOption = notepadSelector.options[notepadSelector.selectedIndex];
@@ -1524,7 +1499,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                         collaborationManager.currentNotepadId = currentNotepadId;
                         await loadNotes(currentNotepadId);
                         editor.focus();
-                        notepadSelector.selectedIndex = getNotepadIndexById(id);
+                        notepadSelector.value = id;
                     };
                     
                     await tempSelectNotepad(foundNotepad.id);
@@ -1620,7 +1595,6 @@ document.addEventListener('DOMContentLoaded', async () => {
             })
             .then(async () => { // Load notepads after config and markdown is initialized
                 await loadNotepads();
-                await loadNotes(currentNotepadId);
                 const urlParams = new URLSearchParams(window.location.search);
                 if (!urlParams.has('id') && currentNotepads.length > 0) {
                     const currentNotepad = currentNotepads.find(np => np.id === currentNotepadId);
