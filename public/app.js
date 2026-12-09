@@ -1,3 +1,5 @@
+import { createPadSaves } from './managers/pad-saves.mjs';
+import { escapeDictionaryCell, parseDictionaryContent } from './managers/dictionary-codec.mjs';
 import { OperationsManager, OperationType } from './managers/operations.js';
 import { CollaborationManager } from './managers/collaboration.js';
 import { CursorManager } from './managers/cursor-manager.js';
@@ -56,7 +58,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     const settingsInputAutoSaveStatusInterval = document.getElementById('autosave-status-interval-input');
     const settingsEnableRemoteConnectionMessages = document.getElementById('settings-remote-connection-messages');
 
-    let saveTimeout;
+    const padSaves = createPadSaves(writeNotes);
+    let selectionVersion = 0;
     let lastSaveTime = Date.now();
     const SAVE_INTERVAL = 2000;
     let currentNotepadId = 'default';
@@ -254,71 +257,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         return notepad && notepad.mode === 'dictionary' ? 'dictionary' : 'text';
     }
 
-    function escapeDictionaryCell(value) {
-        return String(value ?? '')
-            .replace(/\\/g, '\\\\')
-            .replace(/\|/g, '\\|')
-            .replace(/\r?\n/g, '<br>');
-    }
-
-    function unescapeDictionaryCell(value) {
-        let result = '';
-        let escaped = false;
-        const input = String(value ?? '');
-        for (let i = 0; i < input.length; i++) {
-            const char = input[i];
-            if (escaped) {
-                result += char;
-                escaped = false;
-            } else if (char === '\\') {
-                escaped = true;
-            } else {
-                result += char;
-            }
-        }
-        if (escaped) result += '\\';
-        return result.replace(/<br\s*\/?\s*>/gi, '\n');
-    }
-
-    function splitDictionaryRow(line) {
-        const trimmed = line.trim().replace(/^\|/, '').replace(/\|$/, '');
-        const cells = [];
-        let current = '';
-        let escaped = false;
-        for (let i = 0; i < trimmed.length; i++) {
-            const char = trimmed[i];
-            if (escaped) {
-                current += '\\' + char;
-                escaped = false;
-            } else if (char === '\\') {
-                escaped = true;
-            } else if (char === '|') {
-                cells.push(unescapeDictionaryCell(current.trim()));
-                current = '';
-            } else {
-                current += char;
-            }
-        }
-        if (escaped) current += '\\';
-        cells.push(unescapeDictionaryCell(current.trim()));
-        return cells;
-    }
-
-    function parseDictionaryContent(content) {
-        const lines = String(content || '').split(/\r?\n/);
-        const rows = [];
-        for (let i = 0; i < lines.length; i++) {
-            const line = lines[i].trim();
-            if (!line.startsWith('|')) continue;
-            const cells = splitDictionaryRow(line);
-            if (cells.length < 2) continue;
-            if (i === 0 && cells[0].toLowerCase() === 'key' && cells[1].toLowerCase() === 'value') continue;
-            if (/^:?-{3,}:?$/.test(cells[0]) && /^:?-{3,}:?$/.test(cells[1])) continue;
-            rows.push({ key: cells[0], value: cells[1] });
-        }
-        return rows;
-    }
-
     function serializeDictionaryRows() {
         const rows = Array.from(dictionaryRows.querySelectorAll('.dictionary-row'))
             .map(row => ({
@@ -418,7 +356,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         });
     }
 
-    async function applyNotepadMode(mode, content = editor.value) {
+    async function applyNotepadMode(mode, content = editor.value, selection = selectionVersion) {
         currentNotepadMode = mode === 'dictionary' ? 'dictionary' : 'text';
         const dictionaryMode = currentNotepadMode === 'dictionary';
 
@@ -432,25 +370,31 @@ document.addEventListener('DOMContentLoaded', async () => {
             if (previewManager.getPreviewMode() !== 'off') {
                 await previewManager.toggleMarkdownPreview(false, 'off', false);
             }
-            renderDictionaryEditor(content);
+            if (selection === selectionVersion) renderDictionaryEditor(content);
         }
     }
 
     // Load notes
-    async function loadNotes(notepadId) {
+    async function loadNotes(notepadId, selection = selectionVersion) {
         try {
             const response = await fetchWithPin(`/api/notes/${notepadId}`);
+            if (!response.ok) throw new Error(`Load failed (HTTP ${response.status})`);
             const data = await response.json();
+            if (selection !== selectionVersion || notepadId !== currentNotepadId) return false;
             previousEditorValue = data.content;
             editor.value = data.content;
             await applyNotepadMode(getNotepadMode(notepadId), data.content);
+            if (selection !== selectionVersion) return false;
             
             if (currentNotepadMode === 'text' && previewManager.getPreviewMode()) {
                 // Update preview if in preview mode
                 await previewManager.renderMarkdownPreview(data.content);
             }
+            return true;
         } catch (err) {
             console.error('Error loading notes:', err);
+            if (selection === selectionVersion) toaster.show('Error loading notepad', 'error');
+            return false;
         }
     };
 
@@ -891,6 +835,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 
             await loadNotepads();
             notepadSelector.value = newNotepad.id;
+            ++selectionVersion;
+            editor.inert = dictionaryEditor.inert = false;
             currentNotepadId = newNotepad.id;
             collaborationManager.currentNotepadId = currentNotepadId;
 
@@ -967,9 +913,13 @@ document.addEventListener('DOMContentLoaded', async () => {
     };
 
     // Save notes with debounce
-    async function saveNotes(content, isAutoSave, showStatus = true) {
+    function saveNotes(content, isAutoSave, showStatus = true) {
+        if (!editor.inert) return padSaves.save(currentNotepadId, content, isAutoSave, showStatus);
+    }
+
+    async function writeNotes(notepadId, content, isAutoSave, showStatus = true) {
         try {
-            await fetchWithPin(`/api/notes/${currentNotepadId}`, {
+            const response = await fetchWithPin(`/api/notes/${notepadId}`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
@@ -977,17 +927,19 @@ document.addEventListener('DOMContentLoaded', async () => {
                 body: JSON.stringify({ content }),
             });
             
+            if (!response.ok) throw new Error(`Save failed (HTTP ${response.status})`);
+
             if (collaborationManager.ws && collaborationManager.ws.readyState === WebSocket.OPEN && !collaborationManager.isReceivingUpdate) {
                 collaborationManager.ws.send(JSON.stringify({
                     type: 'update',
-                    notepadId: currentNotepadId,
+                    notepadId,
                     content: content
                 }));
             }
             
             lastSaveTime = Date.now();
 
-            if (showStatus) {
+            if (showStatus && notepadId === currentNotepadId) {
                 if (isAutoSave) {
                     appSettings = settingsManager.getSettings();
                     toaster.show('Saved', 'success', false, appSettings.saveStatusMessageInterval); // Bypassed if interval is 0 or null
@@ -1010,10 +962,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     // Debounced save
     function debouncedSave(content) {
-        clearTimeout(saveTimeout);
-        saveTimeout = setTimeout(async () => {
-            await saveNotes(content, true);
-        }, 300);
+        if (!editor.inert) padSaves.schedule(currentNotepadId, content, true);
     };
 
     // Delete notepad
@@ -1025,7 +974,9 @@ document.addEventListener('DOMContentLoaded', async () => {
             }
             const currentNotepadName = notepadSelector.options[notepadSelector.selectedIndex].textContent;
             
-            const response = await fetchWithPin(`/api/notepads/${currentNotepadId}`, {
+            const deleting = currentNotepadId;
+            await padSaves.flush(deleting);
+            const response = await fetchWithPin(`/api/notepads/${deleting}`, {
                 method: 'DELETE',
                 headers: {
                     'Content-Type': 'application/json'
@@ -1040,7 +991,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             if (collaborationManager.ws && collaborationManager.ws.readyState === WebSocket.OPEN) {
                 collaborationManager.ws.send(JSON.stringify({
                     type: 'notepad_delete',
-                    notepadId: currentNotepadId,
+                    notepadId: deleting,
                     notepadName: currentNotepadName
                 }));
             }
@@ -1159,9 +1110,14 @@ document.addEventListener('DOMContentLoaded', async () => {
     this loadNotes is async so this function must be awaited 
     or else autosave can overwrite other notepads with previous editor content */
     async function selectNotepad(id) {
+        const selection = ++selectionVersion;
+        editor.inert = dictionaryEditor.inert = true;
         currentNotepadId = id;
         collaborationManager.currentNotepadId = currentNotepadId;
-        await loadNotes(currentNotepadId);
+        await padSaves.flush(id);
+        if (selection !== selectionVersion) return;
+        if (!await loadNotes(id, selection) || selection !== selectionVersion) return;
+        editor.inert = dictionaryEditor.inert = false;
         
         // Load undo/redo stacks for the selected notepad
         undoStack = loadUndoStack(currentNotepadId);
