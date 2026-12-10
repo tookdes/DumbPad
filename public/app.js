@@ -1084,7 +1084,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     /* IMPORTANT
     this loadNotes is async so this function must be awaited 
     or else autosave can overwrite other notepads with previous editor content */
-    async function selectNotepad(id) {
+    async function selectNotepad(id, { pushHistory = true } = {}) {
         const selection = ++selectionVersion;
         editor.inert = dictionaryEditor.inert = true;
         currentNotepadId = id;
@@ -1104,7 +1104,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         
         // Update URL with selected notepad name
         const selectedOption = notepadSelector.options[notepadSelector.selectedIndex];
-        if (selectedOption) {
+        if (pushHistory && selectedOption) {
             updateUrlWithNotepad(selectedOption.text);
         }
     }
@@ -1492,17 +1492,9 @@ document.addEventListener('DOMContentLoaded', async () => {
                     np.id === requestedId || np.name.toLowerCase() === requestedId.toLowerCase()
                 );
                 
-                if (foundNotepad && foundNotepad.id !== currentNotepadId) {
-                    // Don't update URL again since we're responding to a popstate
-                    const tempSelectNotepad = async (id) => {
-                        currentNotepadId = id;
-                        collaborationManager.currentNotepadId = currentNotepadId;
-                        await loadNotes(currentNotepadId);
-                        editor.focus();
-                        notepadSelector.value = id;
-                    };
-                    
-                    await tempSelectNotepad(foundNotepad.id);
+                if (foundNotepad && (foundNotepad.id !== currentNotepadId || editor.inert)) {
+                    // Browser history already owns the URL for this selection.
+                    await selectNotepad(foundNotepad.id, { pushHistory: false });
                 }
             }
         });
